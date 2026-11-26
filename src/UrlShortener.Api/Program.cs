@@ -29,6 +29,7 @@ builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
     ctx.ProblemDetails.Extensions["traceId"] = ctx.HttpContext.TraceIdentifier);
 // Order matters: specific handlers first, the catch-all last.
 builder.Services.AddExceptionHandler<CodeGenerationExhaustedHandler>();
+builder.Services.AddExceptionHandler<DatabaseUnavailableHandler>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddInfrastructure();
 builder.Services.AddSingleton<PublicUrl>();

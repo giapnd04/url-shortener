@@ -19,6 +19,9 @@ public sealed class CacheOptions
     /// <summary>Upper bound for how long an entry lives; never longer than the link's own expiry.</summary>
     public TimeSpan LinkTtl { get; set; } = TimeSpan.FromHours(1);
 
+    /// <summary>Hard upper bound for one Redis call before falling back to SQL (fail-open, US-08).</summary>
+    public TimeSpan RedisOperationTimeout { get; set; } = TimeSpan.FromMilliseconds(250);
+
     /// <summary>Max entries in the in-memory LRU cache (Provider=Memory).</summary>
     public int MemoryCapacity { get; set; } = 10_000;
 }

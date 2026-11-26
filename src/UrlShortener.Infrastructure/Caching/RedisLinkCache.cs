@@ -13,11 +13,16 @@ namespace UrlShortener.Infrastructure.Caching;
 ///
 /// Fail-open (US-08): any Redis error or timeout is treated as a miss (Get) or a no-op (Set/Remove),
 /// so a Redis outage only makes redirects slower (they go to SQL), never failing.
+///
+/// Every call is also capped by <c>operationTimeout</c> with Task.WaitAsync. StackExchange.Redis's own
+/// AsyncTimeout is only checked by its heartbeat (about once a second), so with Redis paused a
+/// redirect waited ~1.6 s although AsyncTimeout was 250 ms (failure drill F2, 2026-11-26).
 /// </summary>
 public sealed class RedisLinkCache(
     IConnectionMultiplexer redis,
     TimeProvider time,
-    ILogger<RedisLinkCache> logger) : ILinkCache
+    ILogger<RedisLinkCache> logger,
+    TimeSpan operationTimeout) : ILinkCache
 {
     private readonly ThrottledWarning _warning = new(time, TimeSpan.FromSeconds(10));
 
@@ -27,7 +32,7 @@ public sealed class RedisLinkCache(
     {
         try
         {
-            var value = await redis.GetDatabase().StringGetAsync(Key(code));
+            var value = await Bounded(redis.GetDatabase().StringGetAsync(Key(code)));
             var target = value.IsNullOrEmpty ? null : JsonSerializer.Deserialize<CachedLink>(value.ToString())?.ToTarget();
             return target is null ? CacheLookup.Miss : CacheLookup.Hit(target);
         }
@@ -42,7 +47,7 @@ public sealed class RedisLinkCache(
     {
         try
         {
-            await redis.GetDatabase().StringSetAsync(Key(code), JsonSerializer.Serialize(CachedLink.From(target)), ttl);
+            await Bounded(redis.GetDatabase().StringSetAsync(Key(code), JsonSerializer.Serialize(CachedLink.From(target)), ttl));
         }
         catch (Exception ex) when (IsRedisFailure(ex))
         {
@@ -54,7 +59,7 @@ public sealed class RedisLinkCache(
     {
         try
         {
-            await redis.GetDatabase().KeyDeleteAsync(Key(code));
+            await Bounded(redis.GetDatabase().KeyDeleteAsync(Key(code)));
         }
         catch (Exception ex) when (IsRedisFailure(ex))
         {
@@ -64,6 +69,16 @@ public sealed class RedisLinkCache(
     }
 
     private static bool IsRedisFailure(Exception ex) => ex is RedisException or TimeoutException;
+
+    /// <summary>
+    /// Stop waiting after operationTimeout (TimeoutException). The Redis command itself is not
+    /// cancelled; its eventual failure is observed here so it never surfaces as an unobserved task exception.
+    /// </summary>
+    private Task<T> Bounded<T>(Task<T> operation)
+    {
+        _ = operation.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        return operation.WaitAsync(operationTimeout, time);
+    }
 
     private void LogFailure(Exception ex, string operation)
     {

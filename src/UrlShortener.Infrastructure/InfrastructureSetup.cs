@@ -104,7 +104,7 @@ public static class InfrastructureSetup
             {
                 CacheProvider.Redis => new RedisLinkCache(
                     sp.GetRequiredService<IConnectionMultiplexer>(), time,
-                    sp.GetRequiredService<ILogger<RedisLinkCache>>()),
+                    sp.GetRequiredService<ILogger<RedisLinkCache>>(), options.RedisOperationTimeout),
                 CacheProvider.Memory => new InMemoryLinkCache(options.MemoryCapacity, time),
                 _ => new NullLinkCache(),
             };
